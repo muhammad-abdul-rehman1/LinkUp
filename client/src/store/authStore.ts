@@ -14,7 +14,10 @@ interface AuthState {
   status: Status;
   bootstrap: () => Promise<void>;
   login: (email: string, password: string) => Promise<void>;
-  register: (name: string, email: string, password: string) => Promise<void>;
+  /** Returns the email to verify and seconds until a new code can be requested. */
+  register: (name: string, email: string, password: string) => Promise<{ email: string; retryAfter: number }>;
+  verifyEmail: (email: string, code: string) => Promise<void>;
+  loginWithGoogle: (credential: string) => Promise<void>;
   logout: () => Promise<void>;
   expireSession: () => void;
   setUser: (user: User) => void;
@@ -61,7 +64,17 @@ export const useAuth = create<AuthState>((set, get) => {
     },
 
     async register(name, email, password) {
-      const { token, user } = await authApi.register(name, email, password);
+      const { email: pending, retryAfter } = await authApi.register(name, email, password);
+      return { email: pending, retryAfter };
+    },
+
+    async verifyEmail(email, code) {
+      const { token, user } = await authApi.verifyEmail(email, code);
+      startSession(token, user);
+    },
+
+    async loginWithGoogle(credential) {
+      const { token, user } = await authApi.google(credential);
       startSession(token, user);
     },
 

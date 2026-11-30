@@ -38,6 +38,17 @@ export const loginSchema = z.object({
   password: z.string({ error: 'Password is required' }).min(1, 'Password is required').max(128),
 });
 
+export const verifyEmailSchema = z.object({
+  email,
+  code: z.string({ error: 'Enter the 6-digit code' }).trim().regex(/^\d{6}$/, 'Enter the 6-digit code'),
+});
+
+export const resendVerificationSchema = z.object({ email });
+
+export const googleLoginSchema = z.object({
+  credential: z.string({ error: 'Missing Google credential' }).min(20).max(4096),
+});
+
 // ── Params ──────────────────────────────────────────────
 export const idParamSchema = z.object({ id: objectId });
 export const memberParamSchema = z.object({ id: objectId, userId: objectId });

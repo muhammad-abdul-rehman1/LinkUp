@@ -6,15 +6,8 @@
     <meta name="theme-color" content="#00a884" />
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%2300a884'><path d='M7.9 20A9 9 0 1 0 4 16.1L2 22Z'/></svg>" />
     <title>LinkUp</title>
-    <script>
-      // Apply the saved theme before first paint to avoid a light→dark flash.
-      try {
-        var t = localStorage.getItem('chat.theme');
-        if (t === 'dark' || (!t && matchMedia('(prefers-color-scheme: dark)').matches)) {
-          document.documentElement.classList.add('dark');
-        }
-      } catch (e) {}
-    </script>
+    <!-- Applies the saved theme before first paint (external file so the CSP needs no inline scripts). -->
+    <script src="/theme-init.js"></script>
   </head>
   <body>
     <div id="root"></div>

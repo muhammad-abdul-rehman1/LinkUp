@@ -46,7 +46,8 @@ http.interceptors.response.use(
   (error: unknown) => {
     if (axios.isAxiosError(error) && error.response?.status === 401) {
       const url = error.config?.url ?? '';
-      if (!url.startsWith('/auth/login') && !url.startsWith('/auth/register')) onUnauthorized?.();
+      // Auth endpoints answer 401 for bad credentials, which isn't an expired session.
+      if (!url.startsWith('/auth/') || url === '/auth/me') onUnauthorized?.();
     }
     return Promise.reject(error);
   },
@@ -60,6 +61,17 @@ export function errorMessage(error: unknown, fallback = 'Something went wrong. P
     if (!error.response) return 'Cannot reach the server. Check your connection.';
   }
   return fallback;
+}
+
+/** The server's machine-readable error code, e.g. "EMAIL_NOT_VERIFIED". */
+export function errorCode(error: unknown): string | undefined {
+  if (!axios.isAxiosError(error)) return undefined;
+  const code = (error.response?.data as { code?: unknown } | undefined)?.code;
+  return typeof code === 'string' ? code : undefined;
+}
+
+export function errorDetails<T>(error: unknown): T | undefined {
+  return axios.isAxiosError(error) ? ((error.response?.data as { details?: T } | undefined)?.details ?? undefined) : undefined;
 }
 
 export function isStatus(error: unknown, status: number): boolean {

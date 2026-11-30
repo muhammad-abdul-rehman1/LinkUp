@@ -6,12 +6,13 @@ A WhatsApp-Web-style chat app: one-to-one and group chats, live delivery over So
 |---|---|
 | Client | React 19 · Vite · TypeScript · Tailwind CSS 4 · TanStack Query · Zustand · socket.io-client |
 | Server | Node.js · Express 5 · Socket.IO 4 · TypeScript · Zod validation |
-| Data | MongoDB (Mongoose) · uploads on local disk (`server/uploads`) |
-| Auth | JWT access tokens (revocable on logout) · bcrypt password hashing |
+| Data | MongoDB (Mongoose) · uploads on Cloudinary (production) or local disk (`server/uploads`) |
+| Auth | JWT access tokens (revocable on logout) · bcrypt · email verification codes (SMTP) · Google sign-in |
+| Hosting | One free [Render](https://render.com) web service (API + Socket.IO + built client) · MongoDB Atlas free tier |
 
 ## Features
 
-**Core:** sign up / login / logout with protected routes · profile with name and avatar · online/offline status and "last seen" · 1-to-1 chats · group chats (create, rename, photo, add/remove members, leave) · real-time messages with no refresh · history with infinite scroll upward · typing indicator ("Ali is typing…") · read receipts (✓ sent, ✓✓ delivered, blue ✓✓ seen) · unread badges · user search · images and files up to 5 MB · timestamps on every message.
+**Core:** sign up with **email verification** (6-digit code) · **Continue with Google** · login / logout with protected routes · profile with name and avatar · online/offline status and "last seen" · 1-to-1 chats · group chats (create, rename, photo, add/remove members, leave) · real-time messages with no refresh · history with infinite scroll upward · typing indicator ("Ali is typing…") · read receipts (✓ sent, ✓✓ delivered, blue ✓✓ seen) · unread badges · user search · images and files up to 5 MB · timestamps on every message.
 
 **Extras:** emoji picker · edit and delete your own messages · reply to a message (click the quote to jump to it) · dark/light mode · browser notifications · optimistic sending · paste an image to attach it · unread count in the tab title · responsive layout (the list and the chat are separate screens on mobile).
 
@@ -42,13 +43,19 @@ Then open `server/.env` and set `JWT_SECRET` to a long random string. This comma
 node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
 ```
 
+Everything else is optional locally:
+
+- **Email:** leave the `SMTP_*` settings empty and verification codes are printed in the server terminal (look for `📧 [dev]`) instead of being emailed.
+- **Google sign-in:** set `GOOGLE_CLIENT_ID` (see [Deploy → step 2](#2-google-sign-in-client-id)) and add `http://localhost` and `http://localhost:5173` as authorised JavaScript origins. Without it the Google button is hidden.
+- **Cloudinary:** without `CLOUDINARY_URL`, uploads go to `server/uploads`.
+
 ### 3. Seed test data (optional)
 
 ```powershell
 npm run seed
 ```
 
-This **deletes all users, chats and messages** in the configured database, then creates three users and some sample chats:
+This **deletes all users, chats and messages** in the configured database, then creates three already-verified users and some sample chats:
 
 | Name | Email | Password |
 |---|---|---|
@@ -77,7 +84,57 @@ In development the browser only talks to Vite. Vite proxies `/api`, `/uploads` a
 |---|---|
 | `npm run build` | Type-checks and builds the server (`server/dist`) and client (`client/dist`) |
 | `npm run typecheck` | Type-checks both projects |
-| `npm start --prefix server` | Runs the compiled server (after `build`) |
+| `npm start --prefix server` | Runs the compiled server (after `build`). With `NODE_ENV=production` it also serves `client/dist` |
+
+---
+
+## Deploy for free (Render + MongoDB Atlas)
+
+The whole app runs as **one free Render web service**: Express serves the API, Socket.IO and the built React app from the same URL. Render's free tier supports WebSockets and keeps a single long-running process, which this app needs because live state (who's online, socket rooms) lives in memory. You'll create free accounts on five services. None needs a credit card.
+
+| Service | Used for | Free tier |
+|---|---|---|
+| [Render](https://render.com) | Hosting | Sleeps after 15 min without traffic; the first visit after that takes ~1 min to wake |
+| [MongoDB Atlas](https://www.mongodb.com/atlas) | Database | M0 cluster, 512 MB |
+| [Google Cloud](https://console.cloud.google.com) | "Continue with Google" | Free |
+| [Brevo](https://www.brevo.com) (or any SMTP) | Verification emails | 300 emails/day |
+| [Cloudinary](https://cloudinary.com) | Images and files | 25 monthly credits |
+
+### 1. MongoDB Atlas
+
+1. Create a free **M0** cluster (choose a region near Singapore, e.g. AWS `ap-southeast-1`, or change `region` in `render.yaml`).
+2. **Database Access** → add a database user with a password.
+3. **Network Access** → add `0.0.0.0/0` (Render's free tier has no fixed IP address).
+4. **Connect → Drivers** → copy the connection string, put your password in it, and add a database name before the `?`, e.g. `…mongodb.net/linkup?retryWrites=true&w=majority`. This is `MONGODB_URI`.
+
+### 2. Google sign-in client id
+
+1. Google Cloud Console → create a project → **APIs & Services → OAuth consent screen**: External, app name "LinkUp", your support email, then publish it (or add test users).
+2. **Credentials → Create credentials → OAuth client ID → Web application.**
+3. **Authorised JavaScript origins:** your Render URL (e.g. `https://linkup.onrender.com`), plus `http://localhost` and `http://localhost:5173` for local development. No redirect URIs are needed, because the app uses Google's popup and verifies the ID token on the server.
+4. Copy the **Client ID**. This is `GOOGLE_CLIENT_ID`. The client secret isn't used.
+
+### 3. Email (Brevo SMTP)
+
+1. Sign up at Brevo → **Senders, domains & dedicated IPs → Senders** → add and verify the address you'll send from.
+2. **SMTP & API → SMTP** → generate an SMTP key. Your **SMTP login** is `SMTP_USER`, the **key** is `SMTP_PASS`.
+3. `EMAIL_FROM` = `LinkUp <the-verified-address@example.com>`.
+
+Gmail works too: `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=465`, `SMTP_USER=you@gmail.com`, `SMTP_PASS=<a Google app password>` (needs 2-step verification on the account).
+
+### 4. Cloudinary
+
+Dashboard → **API Keys** → copy the **API environment variable** (`cloudinary://…`). This is `CLOUDINARY_URL`. New free accounts block PDF/ZIP delivery by default: **Settings → Security → "Allow delivery of PDF and ZIP files"** turns it on.
+
+### 5. Render
+
+1. Render → **New → Blueprint** → connect GitHub and pick this repository. Render reads [`render.yaml`](render.yaml).
+2. Fill in the values it asks for: `MONGODB_URI`, `GOOGLE_CLIENT_ID`, `SMTP_USER`, `SMTP_PASS`, `EMAIL_FROM`, `CLOUDINARY_URL`. `JWT_SECRET` is generated automatically.
+3. **Apply.** The first build takes a few minutes. Your app is then live at `https://<service-name>.onrender.com`.
+4. If the URL differs from what you entered in Google Cloud, update the authorised JavaScript origin there.
+5. Optional: seed demo users into the production database from your machine with `MONGODB_URI` pointing at Atlas, e.g. `$env:MONGODB_URI="<atlas uri>"; npm run seed`. **This wipes that database.**
+
+Every push to `main` redeploys automatically.
 
 ---
 
@@ -91,11 +148,17 @@ In development the browser only talks to Vite. Vite proxies `/api`, `/uploads` a
 | `JWT_SECRET` | ✅ | — | Secret used to sign JWTs. **At least 32 characters.** |
 | `JWT_EXPIRES_IN` | | `7d` | Token lifetime (`15m`, `12h`, `7d`, …) |
 | `PORT` | | `5000` | API / Socket.IO port |
-| `CLIENT_ORIGIN` | | `http://localhost:5173` | Allowed browser origin(s) for CORS and Socket.IO, comma-separated |
+| `CLIENT_ORIGIN` | | Render URL, else `http://localhost:5173` | Allowed browser origin(s) for CORS and Socket.IO, comma-separated |
+| `TRUST_PROXY` | | `loopback` | Proxy hops in front of the app (`1` on Render) so rate limits see real client IPs |
 | `MAX_FILE_SIZE_MB` | | `5` | Upload size limit |
 | `NODE_ENV` | | `development` | `development` / `production` / `test` |
+| `GOOGLE_CLIENT_ID` | | — | Enables "Continue with Google" |
+| `SMTP_HOST` / `SMTP_PORT` | production | — / `587` | SMTP server for verification emails |
+| `SMTP_USER` / `SMTP_PASS` | production | — | SMTP credentials |
+| `EMAIL_FROM` | production | — | Sender, e.g. `LinkUp <no-reply@yourdomain.com>` |
+| `CLOUDINARY_URL` | recommended in production | — | `cloudinary://key:secret@cloud`. Without it, uploads go to local disk |
 
-The server checks these at startup and exits with a clear message if any are missing or invalid.
+The server checks these at startup and exits with a clear message if any are missing or invalid. It also prints which email, Google and upload options are active.
 
 ### `client/.env` (optional)
 
@@ -141,7 +204,7 @@ chat-app/
 
 ## Database schema
 
-**User:** `name`, `email` (unique), `password` (bcrypt hash, `select: false`), `avatar`, `lastSeen`, timestamps.
+**User:** `name`, `email` (unique), `password` (bcrypt hash, `select: false`, null for Google-only accounts), `googleId` (unique when set), `emailVerified`, `verification` (`codeHash`, `expiresAt`, `attempts`, `sentAt`; `select: false`), `avatar`, `lastSeen`, timestamps.
 
 **Conversation:** `type` (`direct` | `group`), `members[]` (`user`, `role`: admin/member, `joinedAt`, `lastReadAt`, `unreadCount`), `name`, `image`, `createdBy`, `directKey` (unique per user pair, so two people never get duplicate 1:1 chats), `lastMessage`, `lastMessageAt`.
 
@@ -153,12 +216,16 @@ chat-app/
 
 ## REST API
 
-All routes are under `/api`. Except register and login, every route needs `Authorization: Bearer <token>`. Errors always have the shape `{ "message": string, "details"?: [...] }`.
+All routes are under `/api`. Except the `/auth/*` sign-in routes, every route needs `Authorization: Bearer <token>`. Errors always have the shape `{ "message": string, "code"?: string, "details"?: … }`.
 
 | Method | Path | Description |
 |---|---|---|
-| `POST` | `/auth/register` | `{ name, email, password }` → `{ token, user }` · rate-limited |
-| `POST` | `/auth/login` | `{ email, password }` → `{ token, user }` · max 5 failed attempts per minute per IP + email |
+| `GET` | `/auth/config` | `{ googleClientId, emailDelivery }` for the login page |
+| `POST` | `/auth/register` | `{ name, email, password }` → `201 { verificationRequired, email, retryAfter }` and emails a 6-digit code. No token until verified |
+| `POST` | `/auth/verify-email` | `{ email, code }` → `{ token, user }` · 5 wrong tries per code, 10 attempts per 15 min |
+| `POST` | `/auth/resend-verification` | `{ email }` → new code (one per minute) |
+| `POST` | `/auth/login` | `{ email, password }` → `{ token, user }` · `403 EMAIL_NOT_VERIFIED` (and a fresh code) if unverified · max 5 failed attempts per minute per IP + email |
+| `POST` | `/auth/google` | `{ credential }` (Google ID token) → `{ token, user }`. Creates the account, or links it to an existing one with the same email |
 | `POST` | `/auth/logout` | Revokes the current token and disconnects its sockets |
 | `GET` | `/auth/me` | Current user |
 | `GET` | `/users/search?q=` | Search by name or email (max 20 results, excludes you) |
@@ -178,7 +245,7 @@ All routes are under `/api`. Except register and login, every route needs `Autho
 | `DELETE` | `/messages/:id` | Delete your own message for everyone |
 | `GET` | `/health` | Liveness check |
 
-Uploaded files are served from `/uploads/<random-uuid>.<ext>`.
+Uploaded files are served from Cloudinary when configured, otherwise from `/uploads/<random-uuid>.<ext>`.
 
 ## Socket.IO events
 
@@ -213,13 +280,15 @@ Sending messages goes through REST, not the socket, so that validation, rate lim
 ## Security
 
 - Passwords are hashed with bcrypt (12 rounds). The hash is never selected by default and is stripped from every JSON response.
+- **Email verification:** no session until the 6-digit code is confirmed. Codes are random (`crypto.randomInt`), stored only as a peppered SHA-256 hash, expire after 15 minutes, allow 5 wrong tries, and are rate-limited per IP + email.
+- **Google sign-in:** the server verifies the Google ID token's signature, expiry and audience (`google-auth-library`) and only accepts Google-verified emails. When a Google login links to an existing *unverified* account, that account's password is discarded, so someone who pre-registered your email can't keep access.
 - The JWT is verified on every REST request and on the Socket.IO handshake. Logout revokes the token (`jti` blocklist with a TTL) and closes its sockets.
 - Every conversation route checks membership first, and non-members get `404`. Socket handlers check membership too.
 - Rate limits cover login (brute-force protection), register, sending/editing messages, and a per-socket event cap.
 - Every endpoint and socket payload is validated with zod. A central error handler turns bad input into `400`s, so the server doesn't crash on malformed JSON, invalid ids or oversized files.
 - **XSS:** all HTML is stripped from message text, names and file names on the server (`sanitize-html`), and React renders all user content as plain text.
 - **Uploads:** an allow-list of image and document types. SVG and HTML are rejected because they can carry scripts. Files are stored under random UUID names with an extension chosen by the server. Non-image files are served with `Content-Disposition: attachment`.
-- `helmet` security headers, CORS restricted to the client origin, and a 100 KB JSON body limit.
+- `helmet` security headers, including a Content-Security-Policy that only allows scripts from this site and Google's sign-in, plus CORS restricted to the client origin and a 100 KB JSON body limit.
 
 ### Known trade-offs
 
@@ -233,7 +302,7 @@ Sending messages goes through REST, not the socket, so that validation, rate lim
 
 Use two browsers (or a normal and a private window) logged in as different seed users.
 
-1. **Auth:** register a new account; log out and back in; open `/` while logged out (it redirects to `/login`); try a wrong password 6 times (the 6th attempt gets "Too many login attempts").
+1. **Auth:** register a new account, then enter the 6-digit code from the email (locally: from the server terminal); try a wrong code; log in before verifying (you're sent to the code screen); "Continue with Google" (needs `GOOGLE_CLIENT_ID`); log out and back in; open `/` while logged out (it redirects to `/login`); try a wrong password 6 times (the 6th attempt gets "Too many login attempts").
 2. **1-to-1 chat:** search for "omar" in the sidebar and click him to open a chat; send messages; reload the page (history persists); in Ali ↔ Sara, scroll up to load older messages.
 3. **Real-time:** with Ali and Sara side by side: messages appear instantly; start typing to see "typing…"; ticks go ✓ → ✓✓ (Sara's tab open) → blue ✓✓ (Sara opens the chat); unread badges count up in the list; close Sara's tab and Ali sees "last seen today at …".
 4. **Groups:** create a group with the user-plus icon; click the group header for the info panel; rename it, change the photo, add and remove members (admins only); the removed person's chat disappears; leave the group.

@@ -3,7 +3,7 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 import { GuestOnly, RequireAuth } from './components/common/RouteGuards';
 import { FullScreenLoader } from './components/common/ui';
 import ChatPage from './pages/ChatPage';
-import { LoginPage, RegisterPage } from './pages/AuthPages';
+import { LoginPage, RegisterPage, VerifyEmailPage } from './pages/AuthPages';
 import { useAuth } from './store/authStore';
 
 export default function App() {
@@ -20,6 +20,7 @@ export default function App() {
     <Routes>
       <Route path="/login" element={<GuestOnly><LoginPage /></GuestOnly>} />
       <Route path="/register" element={<GuestOnly><RegisterPage /></GuestOnly>} />
+      <Route path="/verify-email" element={<GuestOnly><VerifyEmailPage /></GuestOnly>} />
       {/* One layout route for both "/" and "/c/:id" so the chat page isn't remounted when switching chats. */}
       <Route element={<RequireAuth><ChatPage /></RequireAuth>}>
         <Route index element={null} />

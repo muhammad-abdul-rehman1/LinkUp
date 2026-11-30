@@ -6,11 +6,26 @@ interface AuthResponse {
   user: User;
 }
 
+export interface AuthConfig {
+  googleClientId: string | null;
+  /** "console" in development: codes are printed in the server terminal instead of emailed. */
+  emailDelivery: 'smtp' | 'console';
+}
+
 export const authApi = {
+  config: () => http.get<AuthConfig>('/auth/config').then((r) => r.data),
   login: (email: string, password: string) =>
     http.post<AuthResponse>('/auth/login', { email, password }).then((r) => r.data),
+  /** Creates an unverified account and emails a code; no session yet. */
   register: (name: string, email: string, password: string) =>
-    http.post<AuthResponse>('/auth/register', { name, email, password }).then((r) => r.data),
+    http
+      .post<{ verificationRequired: true; email: string; retryAfter: number }>('/auth/register', { name, email, password })
+      .then((r) => r.data),
+  verifyEmail: (email: string, code: string) =>
+    http.post<AuthResponse>('/auth/verify-email', { email, code }).then((r) => r.data),
+  resendVerification: (email: string) =>
+    http.post<{ message: string; retryAfter: number }>('/auth/resend-verification', { email }).then((r) => r.data),
+  google: (credential: string) => http.post<AuthResponse>('/auth/google', { credential }).then((r) => r.data),
   logout: () => http.post('/auth/logout'),
   me: () => http.get<{ user: User }>('/auth/me').then((r) => r.data.user),
 };

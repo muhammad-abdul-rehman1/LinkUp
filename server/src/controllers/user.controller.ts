@@ -1,7 +1,7 @@
 import type { RequestHandler } from 'express';
 import { PUBLIC_USER_FIELDS, User } from '../models/User.js';
 import { authUser } from '../middleware/auth.js';
-import { deleteUpload, publicUrl } from '../middleware/upload.js';
+import { deleteUpload, storeUpload } from '../middleware/upload.js';
 import { AppError } from '../utils/AppError.js';
 import { escapeRegex } from '../utils/sanitize.js';
 import { toPublicUser, toSelfUser } from '../utils/serializers.js';
@@ -38,7 +38,7 @@ export const updateMe: RequestHandler = async (req, res) => {
 
   const oldAvatar = user.avatar;
   if (name) user.name = name;
-  if (req.file) user.avatar = publicUrl(req.file);
+  if (req.file) user.avatar = await storeUpload(req.file);
   await user.save();
 
   if (req.file && oldAvatar) deleteUpload(oldAvatar);

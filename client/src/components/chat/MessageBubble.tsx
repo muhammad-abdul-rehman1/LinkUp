@@ -180,6 +180,9 @@ function ChatBubble({ message, meId, isGroup, startsRun, otherIds, onReply, onEd
           <a
             href={message.pending ? undefined : message.attachment.url}
             download={message.attachment.name}
+            // Cloudinary files live on another origin, where `download` is ignored: open them in a new tab.
+            target="_blank"
+            rel="noopener noreferrer"
             className="mb-1 flex items-center gap-3 rounded-md bg-black/5 p-2.5 pr-3 dark:bg-black/20"
           >
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded bg-brand/15 text-brand">

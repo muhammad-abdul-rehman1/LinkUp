@@ -3,7 +3,7 @@ import { Conversation } from '../models/Conversation.js';
 import { Message } from '../models/Message.js';
 import { authUser } from '../middleware/auth.js';
 import { currentConversation } from '../middleware/membership.js';
-import { deleteUpload, isImageMime, publicUrl } from '../middleware/upload.js';
+import { deleteUpload, isImageMime, storeUpload } from '../middleware/upload.js';
 import { getMessageDTO, MESSAGE_POPULATE } from '../services/message.service.js';
 import { getIO, rooms } from '../socket/io.js';
 import { AppError } from '../utils/AppError.js';
@@ -49,14 +49,17 @@ export const sendMessage: RequestHandler = async (req, res) => {
     throw new AppError(400, 'The message you are replying to no longer exists');
   }
 
+  // Stored only after all checks pass, so rejected requests don't leave files behind.
+  const attachment = file
+    ? { url: await storeUpload(file), name: sanitizeFileName(file.originalname), size: file.size, mimeType: file.mimetype }
+    : null;
+
   const message = await Message.create({
     conversation: conversation._id,
     sender: me._id,
     type: file ? (isImageMime(file.mimetype) ? 'image' : 'file') : 'text',
     content,
-    attachment: file
-      ? { url: publicUrl(file), name: sanitizeFileName(file.originalname), size: file.size, mimeType: file.mimetype }
-      : null,
+    attachment,
     replyTo: replyTo ?? null,
   });
 

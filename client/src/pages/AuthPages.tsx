@@ -1,14 +1,23 @@
-import { useState, type FormEvent, type ReactNode } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
-import { errorMessage } from '../api/http';
+import { authApi } from '../api/endpoints';
+import { errorCode, errorDetails, errorMessage } from '../api/http';
+import { GoogleButton } from '../components/common/GoogleButton';
 import { IconChat, IconLock } from '../components/common/Icons';
 import { Spinner } from '../components/common/ui';
 import { useAuth } from '../store/authStore';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-function AuthLayout({ title, subtitle, children }: { title: string; subtitle: string; children: ReactNode }) {
+/** Navigation state passed to the verify-email page. */
+interface VerifyState {
+  email: string;
+  retryAfter?: number;
+}
+
+function AuthLayout({ title, subtitle, children }: { title: string; subtitle: ReactNode; children: ReactNode }) {
   return (
     <div className="relative flex min-h-full flex-col items-center bg-panel px-4 py-10 dark:bg-chat-dark">
       <div className="absolute inset-x-0 top-0 h-56 bg-brand dark:bg-panel-dark" aria-hidden="true" />
@@ -47,6 +56,11 @@ export function LoginPage() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
 
+  const goToApp = () => {
+    const from = (location.state as { from?: string } | null)?.from;
+    navigate(from && !['/login', '/register', '/verify-email'].includes(from) ? from : '/', { replace: true });
+  };
+
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
     const next: Record<string, string> = {};
@@ -58,10 +72,15 @@ export function LoginPage() {
     setSubmitting(true);
     try {
       await login(email.trim(), password);
-      const from = (location.state as { from?: string } | null)?.from;
-      navigate(from && from !== '/login' ? from : '/', { replace: true });
+      goToApp();
     } catch (err) {
-      toast.error(errorMessage(err, 'Login failed'));
+      if (errorCode(err) === 'EMAIL_NOT_VERIFIED') {
+        const details = errorDetails<VerifyState>(err);
+        toast(errorMessage(err), { icon: '📧' });
+        navigate('/verify-email', { state: { email: details?.email ?? email.trim(), retryAfter: details?.retryAfter } });
+      } else {
+        toast.error(errorMessage(err, 'Login failed'));
+      }
     } finally {
       setSubmitting(false);
     }
@@ -76,6 +95,7 @@ export function LoginPage() {
           {submitting && <Spinner className="h-4 w-4" />} Log in
         </button>
       </form>
+      <GoogleButton onSuccess={goToApp} />
       <p className="mt-6 text-center text-sm text-muted dark:text-muted-dark">
         New here?{' '}
         <Link to="/register" className="font-medium text-brand hover:underline">
@@ -109,8 +129,9 @@ export function RegisterPage() {
 
     setSubmitting(true);
     try {
-      await register(name, form.email.trim(), form.password);
-      navigate('/', { replace: true });
+      const pending = await register(name, form.email.trim(), form.password);
+      toast.success(`We sent a 6-digit code to ${pending.email}`);
+      navigate('/verify-email', { state: pending satisfies VerifyState });
     } catch (err) {
       toast.error(errorMessage(err, 'Sign up failed'));
     } finally {
@@ -129,12 +150,135 @@ export function RegisterPage() {
           {submitting && <Spinner className="h-4 w-4" />} Sign up
         </button>
       </form>
+      <GoogleButton onSuccess={() => navigate('/', { replace: true })} />
       <p className="mt-6 text-center text-sm text-muted dark:text-muted-dark">
         Already have an account?{' '}
         <Link to="/login" className="font-medium text-brand hover:underline">
           Log in
         </Link>
       </p>
+    </AuthLayout>
+  );
+}
+
+/** Step 2 of sign-up: enter the 6-digit code from the verification email. */
+export function VerifyEmailPage() {
+  const location = useLocation();
+  const state = location.state as VerifyState | null;
+  const email = state?.email ?? new URLSearchParams(location.search).get('email') ?? '';
+  if (!email) return <Navigate to="/register" replace />;
+  return <VerifyEmailForm email={email} initialCooldown={state?.retryAfter ?? 60} />;
+}
+
+function VerifyEmailForm({ email, initialCooldown }: { email: string; initialCooldown: number }) {
+  const verifyEmail = useAuth((s) => s.verifyEmail);
+  const navigate = useNavigate();
+  const config = useQuery({ queryKey: ['authConfig'], queryFn: authApi.config, staleTime: Infinity });
+  const [code, setCode] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [cooldown, setCooldown] = useState(initialCooldown);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  // Countdown for the "Resend code" button.
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const id = window.setTimeout(() => setCooldown((s) => s - 1), 1000);
+    return () => window.clearTimeout(id);
+  }, [cooldown]);
+
+  const submit = async (value: string) => {
+    if (!/^\d{6}$/.test(value) || submitting) return;
+    setSubmitting(true);
+    try {
+      await verifyEmail(email, value);
+      toast.success('Email verified. Welcome to LinkUp!');
+      navigate('/', { replace: true });
+    } catch (err) {
+      if (errorCode(err) === 'ALREADY_VERIFIED') {
+        toast.success('Your email is already verified. Please log in.');
+        navigate('/login', { replace: true });
+        return;
+      }
+      toast.error(errorMessage(err, 'Verification failed'));
+      setCode('');
+      inputRef.current?.focus();
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const resend = async () => {
+    setResending(true);
+    try {
+      const { retryAfter } = await authApi.resendVerification(email);
+      setCooldown(retryAfter);
+      toast.success('A new code is on its way');
+    } catch (err) {
+      const retryAfter = errorDetails<{ retryAfter?: number }>(err)?.retryAfter;
+      if (retryAfter) setCooldown(retryAfter);
+      toast.error(errorMessage(err));
+    } finally {
+      setResending(false);
+    }
+  };
+
+  return (
+    <AuthLayout
+      title="Check your email"
+      subtitle={
+        <>
+          We sent a 6-digit code to <span className="font-medium text-ink dark:text-ink-dark">{email}</span>. It expires in 15 minutes.
+        </>
+      }
+    >
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void submit(code);
+        }}
+        className="space-y-4"
+      >
+        <label className="block">
+          <span className="mb-1.5 block text-sm font-medium">Verification code</span>
+          <input
+            ref={inputRef}
+            className="input text-center font-mono text-2xl tracking-[0.5em]"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            maxLength={6}
+            placeholder="••••••"
+            value={code}
+            autoFocus
+            onChange={(e) => {
+              const digits = e.target.value.replace(/\D/g, '').slice(0, 6);
+              setCode(digits);
+              if (digits.length === 6) void submit(digits); // submit as soon as all 6 digits are in
+            }}
+          />
+        </label>
+        <button type="submit" className="btn-primary w-full" disabled={code.length !== 6 || submitting}>
+          {submitting && <Spinner className="h-4 w-4" />} Verify email
+        </button>
+      </form>
+
+      {config.data?.emailDelivery === 'console' && (
+        <p className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:bg-amber-900/30 dark:text-amber-100">
+          Development mode: no email server is configured, so the code is printed in the server terminal.
+        </p>
+      )}
+
+      <div className="mt-6 flex flex-col items-center gap-2 text-sm text-muted dark:text-muted-dark">
+        <p>
+          Didn't get it? Check spam, or{' '}
+          <button type="button" className="font-medium text-brand hover:underline disabled:cursor-not-allowed disabled:text-muted disabled:no-underline" onClick={() => void resend()} disabled={cooldown > 0 || resending}>
+            {cooldown > 0 ? `resend in ${cooldown}s` : 'resend the code'}
+          </button>
+        </p>
+        <Link to="/register" className="hover:underline">
+          Use a different email
+        </Link>
+      </div>
     </AuthLayout>
   );
 }

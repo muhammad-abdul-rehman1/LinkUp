@@ -61,9 +61,9 @@ async function seed() {
 
   const password = await bcrypt.hash(PASSWORD, 12);
   const [ali, sara, omar] = await User.create([
-    { name: 'Ali Khan', email: 'ali@example.com', password, lastSeen: minutesAgo(5) },
-    { name: 'Sara Ahmed', email: 'sara@example.com', password, lastSeen: minutesAgo(30) },
-    { name: 'Omar Farooq', email: 'omar@example.com', password, lastSeen: minutesAgo(180) },
+    { name: 'Ali Khan', email: 'ali@example.com', password, emailVerified: true, lastSeen: minutesAgo(5) },
+    { name: 'Sara Ahmed', email: 'sara@example.com', password, emailVerified: true, lastSeen: minutesAgo(30) },
+    { name: 'Omar Farooq', email: 'omar@example.com', password, emailVerified: true, lastSeen: minutesAgo(180) },
   ]);
   if (!ali || !sara || !omar) throw new Error('Failed to create users');
 

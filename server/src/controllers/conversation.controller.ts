@@ -4,7 +4,7 @@ import { Conversation, directKeyFor } from '../models/Conversation.js';
 import { User } from '../models/User.js';
 import { authUser } from '../middleware/auth.js';
 import { currentConversation, isAdmin } from '../middleware/membership.js';
-import { deleteUpload, publicUrl } from '../middleware/upload.js';
+import { deleteUpload, storeUpload } from '../middleware/upload.js';
 import {
   broadcastConversation,
   deleteConversation,
@@ -110,7 +110,7 @@ export const updateGroup: RequestHandler = async (req, res) => {
   const me = authUser(req);
   const conversation = currentConversation(res);
   const { name } = updateGroupSchema.parse(req.body ?? {});
-  const image = req.file ? publicUrl(req.file) : undefined;
+  const image = req.file ? await storeUpload(req.file) : undefined;
 
   const renamed = name !== undefined && name !== conversation.name;
   if (!renamed && !image) throw new AppError(400, 'Nothing to update');
